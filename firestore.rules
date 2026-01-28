@@ -1,0 +1,365 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // Helper functions
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+    
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+    
+    function isVendorOwner(vendorId) {
+      return isAuthenticated() && 
+        request.auth.uid == resource.data.userId;
+    }
+    
+    function isClientOwner(clientId) {
+      return isAuthenticated() && 
+        request.auth.uid == clientId;
+    }
+    
+    function isBookingParticipant(bookingId) {
+      return isAuthenticated() && 
+        (request.auth.uid == resource.data.clientId || 
+         request.auth.uid == resource.data.vendorId);
+    }
+    
+    function isValidUserType(userType) {
+      return userType in ['vendor', 'client'];
+    }
+    
+    function hasValidEmail() {
+      return request.resource.data.email.matches('.*@.*\\..*');
+    }
+    
+    function hasValidPhone() {
+      return request.resource.data.phone.matches('^\\+?[1-9]\\d{1,14}$');
+    }
+    
+    // Users Collection
+    match /users/{userId} {
+      allow read, write: if isOwner(userId);
+      allow read: if isAuthenticated();
+    }
+    
+    // Vendors Collection
+    match /vendors/{vendorId} {
+      // Allow public read for vendor discovery (client app)
+      allow read: if true;
+      allow write: if isVendorOwner(vendorId);
+      allow create: if isAuthenticated() && 
+        request.resource.data.userId == request.auth.uid &&
+        isValidUserType(request.resource.data.userType);
+    }
+    
+    // Portfolio Collection
+    match /portfolio/{itemId} {
+      // Allow public read for portfolio browsing (client app)
+      allow read: if true;
+      allow write: if isAuthenticated() && 
+        request.auth.uid == resource.data.vendorId;
+      allow create: if isAuthenticated() && 
+        request.auth.uid == request.resource.data.vendorId;
+    }
+    
+    // Events Collection
+    match /events/{eventId} {
+      // Allow public read for event browsing (client app)
+      allow read: if true;
+      allow write: if isAuthenticated() && 
+        request.auth.uid == resource.data.vendorId;
+      allow create: if isAuthenticated() && 
+        request.auth.uid == request.resource.data.vendorId;
+    }
+    
+    // Bookings Collection
+    match /bookings/{bookingId} {
+      allow read, write: if isBookingParticipant(bookingId);
+      allow create: if isAuthenticated() && 
+        request.auth.uid == request.resource.data.clientId;
+    }
+    
+    // Reviews Collection
+    match /reviews/{reviewId} {
+      allow read: if isAuthenticated();
+      allow write: if isAuthenticated() && 
+        request.auth.uid == resource.data.clientId;
+      allow create: if isAuthenticated() && 
+        request.auth.uid == request.resource.data.clientId;
+    }
+    
+    // Quotations Collection
+    match /quotations/{quotationId} {
+      allow read, write: if isAuthenticated() && 
+        (request.auth.uid == resource.data.clientId || 
+         request.auth.uid == resource.data.vendorId);
+      allow create: if isAuthenticated() && 
+        request.auth.uid == request.resource.data.clientId;
+    }
+    
+    // Analytics Collection (Vendor-only)
+    match /analytics/{analyticsId} {
+      allow read, write: if isAuthenticated() && 
+        request.auth.uid == resource.data.vendorId;
+    }
+    
+    // Notifications Collection
+    match /notifications/{notificationId} {
+      allow read, write: if isAuthenticated() && 
+        request.auth.uid == resource.data.userId;
+      allow create: if isAuthenticated() && 
+        request.auth.uid == request.resource.data.userId;
+    }
+    
+    // Messages Collection (Chat between vendors and clients)
+    match /messages/{messageId} {
+      allow read, write: if isAuthenticated() && 
+        (request.auth.uid == resource.data.senderId || 
+         request.auth.uid == resource.data.receiverId);
+      allow create: if isAuthenticated() && 
+        request.auth.uid == request.resource.data.senderId;
+    }
+    
+    // Categories Collection (Public read-only)
+    match /categories/{categoryId} {
+      allow read: if true;
+      allow write: if false; // Only admins can modify categories
+    }
+    
+    // Locations Collection (Public read-only)
+    match /locations/{locationId} {
+      allow read: if true;
+      allow write: if false; // Only admins can modify locations
+    }
+    
+    // Admin Collections (Admin-only access)
+    match /admin/{document=**} {
+      allow read, write: if false; // Implement admin authentication
+    }
+    
+    // System Collections (System-only access)
+    match /system/{document=**} {
+      allow read, write: if false; // System-only access
+    }
+    
+    // Audit Logs (Write-only for users, read-only for admins)
+    match /audit_logs/{logId} {
+      allow create: if isAuthenticated();
+      allow read: if false; // Admin-only read access
+    }
+    
+    // Feature Flags (Public read-only)
+    match /feature_flags/{flagId} {
+      allow read: if true;
+      allow write: if false; // Admin-only write access
+    }
+    
+    // App Settings (Public read-only)
+    match /app_settings/{settingId} {
+      allow read: if true;
+      allow write: if false; // Admin-only write access
+    }
+    
+    // User Reports (Create and read own reports)
+    match /reports/{reportId} {
+      allow read, write: if isAuthenticated() && 
+        request.auth.uid == resource.data.reporterId;
+      allow create: if isAuthenticated() && 
+        request.auth.uid == request.resource.data.reporterId;
+    }
+    
+    // Payment Records (Sensitive - strict access)
+    match /payments/{paymentId} {
+      allow read, write: if isAuthenticated() && 
+        (request.auth.uid == resource.data.clientId || 
+         request.auth.uid == resource.data.vendorId);
+    }
+    
+    // Refund Records (Sensitive - strict access)
+    match /refunds/{refundId} {
+      allow read, write: if isAuthenticated() && 
+        (request.auth.uid == resource.data.clientId || 
+         request.auth.uid == resource.data.vendorId);
+    }
+    
+    // Subscription Records (Vendor-only)
+    match /subscriptions/{subscriptionId} {
+      allow read, write: if isAuthenticated() && 
+        request.auth.uid == resource.data.vendorId;
+    }
+    
+    // Promotional Campaigns (Public read, vendor write)
+    match /campaigns/{campaignId} {
+      allow read: if isAuthenticated();
+      allow write: if isAuthenticated() && 
+        request.auth.uid == resource.data.vendorId;
+    }
+    
+    // Wishlist (User-specific)
+    match /wishlists/{wishlistId} {
+      allow read, write: if isAuthenticated() && 
+        request.auth.uid == resource.data.userId;
+    }
+    
+    // Favorites (User-specific)
+    match /favorites/{favoriteId} {
+      allow read, write: if isAuthenticated() && 
+        request.auth.uid == resource.data.userId;
+    }
+    
+    // Search History (User-specific)
+    match /search_history/{historyId} {
+      allow read, write: if isAuthenticated() && 
+        request.auth.uid == resource.data.userId;
+    }
+    
+    // User Preferences (User-specific)
+    match /user_preferences/{preferenceId} {
+      allow read, write: if isAuthenticated() && 
+        request.auth.uid == resource.data.userId;
+    }
+    
+    // Device Tokens (User-specific)
+    match /device_tokens/{tokenId} {
+      allow read, write: if isAuthenticated() && 
+        request.auth.uid == resource.data.userId;
+    }
+    
+    // Session Management (User-specific)
+    match /sessions/{sessionId} {
+      allow read, write: if isAuthenticated() && 
+        request.auth.uid == resource.data.userId;
+    }
+    
+    // Data Export Requests (User-specific)
+    match /data_exports/{exportId} {
+      allow read, write: if isAuthenticated() && 
+        request.auth.uid == resource.data.userId;
+    }
+    
+    // Support Tickets (User-specific)
+    match /support_tickets/{ticketId} {
+      allow read, write: if isAuthenticated() && 
+        request.auth.uid == resource.data.userId;
+    }
+    
+    // Feedback (User-specific)
+    match /feedback/{feedbackId} {
+      allow read, write: if isAuthenticated() && 
+        request.auth.uid == resource.data.userId;
+    }
+    
+    // Terms and Conditions (Public read-only)
+    match /terms/{termId} {
+      allow read: if true;
+      allow write: if false; // Admin-only write access
+    }
+    
+    // Privacy Policy (Public read-only)
+    match /privacy_policy/{policyId} {
+      allow read: if true;
+      allow write: if false; // Admin-only write access
+    }
+    
+    // FAQ (Public read-only)
+    match /faq/{faqId} {
+      allow read: if true;
+      allow write: if false; // Admin-only write access
+    }
+    
+    // Help Articles (Public read-only)
+    match /help_articles/{articleId} {
+      allow read: if true;
+      allow write: if false; // Admin-only write access
+    }
+    
+    // Contact Forms (Create-only for users)
+    match /contact_forms/{formId} {
+      allow create: if isAuthenticated();
+      allow read: if false; // Admin-only read access
+    }
+    
+    // Newsletter Subscriptions (User-specific)
+    match /newsletter_subscriptions/{subscriptionId} {
+      allow read, write: if isAuthenticated() && 
+        request.auth.uid == resource.data.userId;
+    }
+    
+    // Social Media Links (Public read, vendor write)
+    match /social_links/{linkId} {
+      allow read: if isAuthenticated();
+      allow write: if isAuthenticated() && 
+        request.auth.uid == resource.data.vendorId;
+    }
+    
+    // Testimonials (Public read, client write)
+    match /testimonials/{testimonialId} {
+      allow read: if isAuthenticated();
+      allow write: if isAuthenticated() && 
+        request.auth.uid == resource.data.clientId;
+    }
+    
+    // Awards and Certifications (Public read, vendor write)
+    match /awards/{awardId} {
+      allow read: if isAuthenticated();
+      allow write: if isAuthenticated() && 
+        request.auth.uid == resource.data.vendorId;
+    }
+    
+    // Insurance and Licenses (Public read, vendor write)
+    match /licenses/{licenseId} {
+      allow read: if isAuthenticated();
+      allow write: if isAuthenticated() && 
+        request.auth.uid == resource.data.vendorId;
+    }
+    
+    // Emergency Contacts (User-specific)
+    match /emergency_contacts/{contactId} {
+      allow read, write: if isAuthenticated() && 
+        request.auth.uid == resource.data.userId;
+    }
+    
+    // Backup and Recovery (System-only)
+    match /backups/{backupId} {
+      allow read, write: if false; // System-only access
+    }
+    
+    // Performance Metrics (System-only)
+    match /metrics/{metricId} {
+      allow read, write: if false; // System-only access
+    }
+    
+    // Error Logs (System-only)
+    match /error_logs/{logId} {
+      allow read, write: if false; // System-only access
+    }
+    
+    // API Keys (System-only)
+    match /api_keys/{keyId} {
+      allow read, write: if false; // System-only access
+    }
+    
+    // Webhooks (System-only)
+    match /webhooks/{webhookId} {
+      allow read, write: if false; // System-only access
+    }
+    
+    // Rate Limiting (System-only)
+    match /rate_limits/{limitId} {
+      allow read, write: if false; // System-only access
+    }
+    
+    // Cache (System-only)
+    match /cache/{cacheId} {
+      allow read, write: if false; // System-only access
+    }
+    
+    // Default deny rule
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
